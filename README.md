@@ -4,7 +4,7 @@ Animated word-synced lyrics on music.youtube.com, with smooth scrolling, soft wo
 
 ## Use
 
-Play a song and open YouTube Music's Lyrics tab. Hover a lyric line to make its text slightly whiter, then click to seek to that moment. Alt-click a word to seek its cue. The sync-mode button in the extension popup switches between word and line display and remembers your choice. Manual scrolling pauses following; use Resume lyrics or wait six seconds to follow again. The popup offers enable/disable and the sync-mode preference. Temporary provider failures are retried automatically.
+Play a song and open YouTube Music's Lyrics tab. Hover a lyric line to make its text slightly whiter, then click to seek to that moment. Alt-click a word to seek its cue. The sync-mode button in the extension popup switches between word and line display and remembers your choice. Manual scrolling keeps your position while lyric highlighting continues. Following resumes when you scroll back to the current lyric, click a lyric to seek, or change songs. The popup offers enable/disable and the sync-mode preference. Temporary provider failures are retried automatically.
 
 Word coverage varies by recording and provider availability. An unavailable word mode is clearly labeled. Pause, seeking, playback speed and song changes follow the player clock. Reduced-motion settings are respected.
 
@@ -39,7 +39,7 @@ node --test test/*.test.js
 
 No build is required to load the source extension. Optional vendor rebuilds: node tools/build-renderer.mjs and node tools/build-parsers.mjs (Node 22+ and npm). The parser lockfile remains in vendor for reproducibility.
 
-- player-metadata.js runs in YouTube Music's MAIN world and publishes bounded metadata snapshots. content.js runs isolated and rejects a different video's metadata.
+- player-metadata.js runs in YouTube Music's MAIN world and publishes bounded metadata and song-relative playback snapshots. content.js runs isolated, rejects a different video's snapshots, and seeks through the player so gapless stream offsets never reach lyric timing.
 - providers.js tries independent word providers in parallel, validates identity and duration, parses real TTML/QRC/enhanced-LRC cues and prefers word sync.
 - background.js manages provider selection, LRCLIB/YouTube fallbacks, bounded retries and persistent caching keyed by video and metadata.
 - shared.js holds parsers, matching and the renderer adapter. Changing display mode preserves the original word cues.

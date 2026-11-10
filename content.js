@@ -8,7 +8,6 @@
   const LYRICS_PAGE = "MUSIC_PAGE_TYPE_TRACK_LYRICS";
   const ROOT_ID = "ytmal-root";
   const SHADOW_HOST_ID = "ytmal-shadow-host";
-  const USER_SCROLL_RESUME_MS = 6000;
   const METADATA_SETTLE_MS = 250;
   const SYNC_CHECK_INTERVAL = 20; // ~3 rAF ticks per song-change check
 
@@ -19,6 +18,8 @@
     trackKey: null,
     trackMeta: null,
     playerMetadata: null,
+    playerClock: null,
+    playerClockAvailable: false,
     loadTimer: 0,
     retryTimer: 0,
     retryAttempts: 0,
@@ -29,7 +30,8 @@
     preferredSyncMode: "word",
     activeLineIdx: -1,
     userScrolling: false,
-    userScrollTimer: 0,
+    scrolledAwayFromCurrent: false,
+    scrollReturnTimer: 0,
     raf: 0,
     frame: 0,
     mounted: false,
@@ -53,6 +55,17 @@
           typeof meta.artist !== 'string' || meta.title.length > 1000 || meta.artist.length > 1000 ||
           !Number.isFinite(meta.duration) || meta.duration < 0) return;
       state.playerMetadata = meta;
+    } catch { /* Ignore malformed page messages. */ }
+  });
+  document.addEventListener?.('ytmal:player-clock', event => {
+    if (typeof event.detail !== 'string' || event.detail.length > 1000) return;
+    try {
+      const clock = JSON.parse(event.detail);
+      if (!/^[\w-]{11}$/.test(clock.videoId) || !Number.isFinite(clock.currentTime) || clock.currentTime < 0 ||
+          !Number.isFinite(clock.duration) || clock.duration < 0 || typeof clock.isPlaying !== 'boolean' ||
+          !Number.isFinite(clock.playbackRate) || clock.playbackRate <= 0 || typeof clock.canSeek !== 'boolean') return;
+      state.playerClock = clock;
+      state.playerClockAvailable = true;
     } catch { /* Ignore malformed page messages. */ }
   });
 
@@ -205,8 +218,7 @@
   function unmount() {
     state.renderer?.destroy();
     state.renderer = null;
-    window.clearTimeout(state.userScrollTimer);
-    state.userScrolling = false;
+    resetUserScrolling();
     document.getElementById(SHADOW_HOST_ID)?.remove();
     state.shadowRoot = null;
     state.mounted = false;
@@ -240,7 +252,6 @@
     state.shadowRoot = shadow;
     tab.appendChild(host);
     const scroller = shadow.querySelector("[data-ytmal-lines]");
-    const followButton = shadow.querySelector("[data-ytmal-follow]");
     state.renderer = YtmalRenderer.createLyricsRenderer({
       document,
       window,
@@ -253,9 +264,7 @@
         seek: seekToTime,
         setResumeAffordanceVisible: visible => {
           // Scrollbar drags also reach the renderer, without wheel/touch events.
-          // Keep every manual scroll on the extension's six-second resume timer.
           if (visible) markUserScrolling();
-          else followButton.hidden = true;
         },
         log: (...args) => console.debug("[YTMAL renderer]", ...args),
       },
@@ -321,7 +330,7 @@
     });
 
     // Braccato handles line clicks and Alt-clicking a word to seek its cue.
-    scroller.addEventListener("scroll", () => state.renderer?.noteUserScroll(), { passive: true });
+    scroller.addEventListener("scroll", handleUserScroll, { passive: true });
     scroller.addEventListener("pointerdown", event => {
       if (event.target === scroller) markUserScrolling();
     });
@@ -331,14 +340,6 @@
 
     root.appendChild(scroller);
 
-    const followButton = document.createElement("button");
-    followButton.type = "button";
-    followButton.className = "ytmal-follow";
-    followButton.dataset.ytmalFollow = "";
-    followButton.textContent = "Resume lyrics";
-    followButton.hidden = true;
-    followButton.addEventListener("click", resumeFollowing);
-    root.appendChild(followButton);
     shadow.appendChild(root);
 
     return { host, shadow };
@@ -390,20 +391,46 @@
   // ── User scroll handling ──────────────────────────────────
 
   function markUserScrolling() {
+    if (!state.userScrolling) state.scrolledAwayFromCurrent = false;
     state.userScrolling = true;
-    window.clearTimeout(state.userScrollTimer);
-    const followButton = state.shadowRoot?.querySelector("[data-ytmal-follow]");
-    if (followButton) followButton.hidden = false;
-    state.userScrollTimer = window.setTimeout(resumeFollowing, USER_SCROLL_RESUME_MS);
+    window.clearTimeout(state.scrollReturnTimer);
   }
 
-  function resumeFollowing() {
+  function resetUserScrolling() {
+    window.clearTimeout(state.scrollReturnTimer);
     state.userScrolling = false;
-    window.clearTimeout(state.userScrollTimer);
-    state.renderer?.resumeAutoscroll();
-    const followButton = state.shadowRoot?.querySelector("[data-ytmal-follow]");
-    if (followButton) followButton.hidden = true;
-    updateActiveLine(true);
+    state.scrolledAwayFromCurrent = false;
+  }
+
+  function isCurrentLyricInFollowZone() {
+    const scroller = state.shadowRoot?.querySelector("[data-ytmal-lines]");
+    const current = state.renderer?.lines?.[state.activeLineIdx]?.lyricElement;
+    if (!scroller || !current) return false;
+    const viewport = scroller.getBoundingClientRect();
+    const line = current.getBoundingClientRect();
+    if (viewport.height <= 0 || line.height <= 0) return false;
+    // A band around the normal 37% reading position allows a natural return.
+    const center = (line.top + line.bottom) / 2;
+    return center >= viewport.top + viewport.height * 0.2 &&
+      center <= viewport.top + viewport.height * 0.65;
+  }
+
+  function handleUserScroll() {
+    state.renderer?.noteUserScroll();
+    window.clearTimeout(state.scrollReturnTimer);
+    if (!state.userScrolling) return;
+    if (!isCurrentLyricInFollowZone()) {
+      state.scrolledAwayFromCurrent = true;
+      return;
+    }
+    if (!state.scrolledAwayFromCurrent) return;
+    // Wait for the gesture to settle so passing the current line does not grab it.
+    state.scrollReturnTimer = window.setTimeout(() => {
+      if (!state.userScrolling || !isCurrentLyricInFollowZone()) return;
+      resetUserScrolling();
+      state.renderer?.resumeAutoscroll();
+      updateActiveLine(false);
+    }, 180);
   }
 
   // ── Song sync ─────────────────────────────────────────────
@@ -424,8 +451,7 @@
     window.clearTimeout(state.loadTimer);
     window.clearTimeout(state.retryTimer);
     state.retryAttempts = 0;
-    window.clearTimeout(state.userScrollTimer);
-    state.userScrolling = false;
+    if (meta.videoId !== state.videoId) resetUserScrolling();
     // Invalidate old requests as soon as identity changes, before debouncing.
     const requestId = ++state.requestId;
     state.videoId = meta.videoId || null;
@@ -640,8 +666,9 @@
 
   function updateActiveLine(forceScroll) {
     if (!state.lines.length || !state.shadowRoot || !state.renderer) return;
-    const video = getVideo();
-    const timeMs = getCurrentTimeMs();
+    const clock = getPlaybackClock();
+    if (!clock) return;
+    const timeMs = clock.currentTime * 1000;
     const lineIndex = ytmalFindActiveLine(state.lines, timeMs);
     if (lineIndex !== state.activeLineIdx) {
       state.activeLineIdx = lineIndex;
@@ -650,24 +677,25 @@
         else line.lyricElement.removeAttribute("aria-current");
       });
     }
-    if (forceScroll) state.renderer.resumeAutoscroll();
+    if (forceScroll && !state.userScrolling) state.renderer.resumeAutoscroll();
     // Braccato owns word/letter masks, glow, line scaling and interruptible scroll.
     // Drive all of it from the media clock, including paused seeks and rate changes.
     state.renderer.tick(timeMs / 1000, {
       eventCreationTime: Date.now(),
-      isPlaying: !!video && !video.paused && !video.ended,
-      playbackRate: video?.playbackRate || 1,
+      isPlaying: clock.isPlaying,
+      playbackRate: clock.playbackRate,
       smoothScroll: !forceScroll,
       passiveScrollEnabled: false,
+      autoScrollEnabled: !state.userScrolling,
     });
-    updateProgress(timeMs);
+    updateProgress(timeMs, clock.duration);
   }
 
-  function updateProgress(timeMs) {
+  function updateProgress(timeMs, duration) {
     if (!state.shadowRoot) return;
     const fill = state.shadowRoot.querySelector("[data-ytmal-progress-fill]");
     if (!fill) return;
-    const durationMs = (getVideo()?.duration || 0) * 1000;
+    const durationMs = duration * 1000;
     const ratio = durationMs > 0 ? Math.min(timeMs / durationMs, 1) : 0;
     const pct = Math.round(ratio * 200); // 0.5% steps
     if (pct === state.progressPct) return;
@@ -685,17 +713,22 @@
 
   function seekToTime(seconds) {
     if (!Number.isFinite(seconds) || seconds < 0) return;
+    const clock = getPlaybackClock();
+    if (!clock) return;
     const player = document.querySelector("#movie_player");
-    if (player && typeof player.seekTo === "function") {
+    if (clock.videoId && clock.canSeek) {
+      document.dispatchEvent(new CustomEvent('ytmal:seek-player', {
+        detail: JSON.stringify({videoId:clock.videoId, seconds}),
+      }));
+    } else if (player && typeof player.seekTo === "function") {
       player.seekTo(seconds, true);
     } else {
       const video = getVideo();
-      if (video) video.currentTime = seconds;
+      if (video) video.currentTime = seconds + (clock.videoId ? video.currentTime - clock.currentTime : 0);
     }
     const video = getVideo();
     video?.play?.()?.catch?.(() => {});
-    state.userScrolling = false;
-    window.clearTimeout(state.userScrollTimer);
+    resetUserScrolling();
     state.renderer?.resumeAutoscroll();
     state.activeLineIdx = -1;
     updateActiveLine(true);
@@ -760,8 +793,28 @@
     return meta;
   }
 
-  function getCurrentTimeMs() {
-    return (getVideo()?.currentTime || 0) * 1000;
+  function getPlaybackClock() {
+    // Request a fresh synchronous snapshot, never reuse the previous song's clock.
+    state.playerClock = null;
+    document.dispatchEvent?.(new CustomEvent('ytmal:request-player-clock'));
+    const clock = state.playerClock;
+    if (clock) {
+      const urlVideoId = new URLSearchParams(location.search).get('v');
+      if (clock.videoId !== state.videoId || (urlVideoId && clock.videoId !== urlVideoId)) return null;
+      // Gapless getDuration() can describe only the currently appended stream.
+      const metadata = state.playerMetadata;
+      const duration = metadata?.videoId === clock.videoId ? metadata.duration : 0;
+      return {...clock, duration: duration > 0 ? duration : clock.duration};
+    }
+    // A temporarily unready gapless player must not restore accumulated time.
+    if (state.playerClockAvailable) return null;
+    const video = getVideo();
+    return {
+      currentTime: video?.currentTime || 0,
+      duration: Number.isFinite(video?.duration) ? video.duration : 0,
+      isPlaying: !!video && !video.paused && !video.ended,
+      playbackRate: video?.playbackRate || 1,
+    };
   }
 
   // ── Shadow DOM styles ─────────────────────────────────────
@@ -877,22 +930,6 @@
         border-radius: 3px;
       }
 
-      .ytmal-follow {
-        position: absolute;
-        right: 24px;
-        bottom: 18px;
-        padding: 9px 14px;
-        border: 1px solid rgba(255, 255, 255, 0.3);
-        border-radius: 20px;
-        background: #242424;
-        color: #fff;
-        font: 600 13px "Roboto", sans-serif;
-        cursor: pointer;
-        z-index: 2;
-      }
-      .ytmal-follow[hidden] { display: none; }
-      .ytmal-follow:hover { background: #353535; }
-      .ytmal-follow:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
       ::selection { color: #fff; background: rgba(255, 255, 255, 0.25); }
 
       /* ── Empty / status states ───────────────────── */

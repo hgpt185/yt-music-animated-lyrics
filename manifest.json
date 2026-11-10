@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Animated Lyrics for YouTube Music",
-  "version": "2.1.7",
+  "version": "2.1.8",
   "description": "Animated word-synced lyrics for YouTube Music, with line-sync mode, smooth scrolling, and click-to-seek.",
   "icons": {
     "16": "icons/icon16.png",

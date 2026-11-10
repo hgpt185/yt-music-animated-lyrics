@@ -1,23 +1,28 @@
-# Chrome Web Store release — 2.1.6
+# Chrome Web Store release — 2.1.8
 
-Upload `animated-lyrics-2.1.6-chrome-web-store.zip`. Size: 412,183 bytes. SHA-256: `543083ac684b35b7af89eae73ef3e876893eb5d1b484bf60553574f6ca139748`.
+Upload `animated-lyrics-2.1.8-chrome-web-store.zip` from `dist/release/`.
+
+- Size: 413,144 bytes.
+- SHA-256: `a57a66ba2f180ecd88bb66ae744ee1b811b926039bbb5b5eb57a0190b2a51dfd`.
+- Built and verified: 10 November 2026.
 
 ## Changes
 
-Hover now brightens only the lyric text, fading from 38% to 72% white over 160ms. The line background stays fully transparent; hover/click background boxes have been removed. Word highlight overlays remain untouched, and reduced motion disables the fade. The line/word sync control remains only in the extension popup, next to enable/disable settings. The on-screen mode button, Retry word sync, Lookup details and Copy report controls have been removed. Popup preferences update open lyric panels immediately through chrome.storage and persist across songs and reloads. Automatic retries still recover from transient provider failures. Hover highlighting, click-to-seek, real word timing and line fallback remain available. The privacy and listing text and store screenshots match this interface.
+- Use the current song’s player clock for gapless playback, lyric highlighting, progress, and click-to-seek. Reject playback snapshots for another song.
+- Keep the manually chosen scroll position while lyric highlighting continues. Remove the Resume lyrics button and automatic return timers.
+- Resume following when the user scrolls back to the current lyric and lets the gesture settle. Passing through the current lyric does not capture the scroll.
+- Remove the version number from the popup.
+- Apply the renderer scroll-control patch during vendor rebuilds so manual browsing cannot trigger the renderer’s own automatic scroll.
 
-## Verified
+## Verification
 
-- 65 Node entries passed (including a parser file with 56 assertions). Syntax, git diff --check and UI detector passed.
-- The upload ZIP was extracted into a fresh folder and loaded in Chrome/155.0.8059.84. The actual popup changed an open fixture lyric panel to line mode; reloading retained that preference; Enter on the popup button restored word mode. No on-screen mode control or diagnostic controls remained. The 330px popup fit without overflow and was visually inspected.
-- The hover transition, pointer cursor, click-to-seek, reduced motion and privacy page still passed. No page exceptions occurred. Browser testing uses original illustrative lyric cues and the actual bundled metadata bridge and renderer, not an automated signed-in YouTube Music session.
-- Root MV3 manifest, description length, all runtime references and third-party licenses checked. The runtime-only package omits tests, tools, demos, debug dumps and build lockfiles.
-- Refreshed store screenshots show the updated panel without its former mode button. Icon and promotional images remain in assets/.
+- All 76 Node test entries pass, including the parser file’s 56 assertions. JavaScript syntax checks and `git diff --check` pass.
+- Regression tests cover continuous stream offsets, track identity races, paused seeks, playback speed, partial stream durations, manual browsing, return-to-current behavior, and cancellation when scrolling past the current lyric.
+- Live YouTube Music checks confirmed correct opening lyrics after automatic track changes even when the raw media clock retained hundreds of seconds from the previous track.
+- Live manual browsing checks held the viewport in both directions for 40 seconds while highlighting continued. The resume button and popup version were absent.
+- The latest return-to-current behavior is covered by automated tests; it was not rechecked live before packaging because the Chrome window was unavailable at that time.
+- Every file in the ZIP matches its source file. The manifest is at the ZIP root and declares version 2.1.8. Tests, tools, and development files are excluded.
 
 ## Submission
 
-Use LISTING.md for store copy, permissions and review instructions. Publish the provided privacy.html at a stable public HTTPS URL before submitting for review. Upload only the ZIP. This work has not uploaded or published the extension; approval is determined by Google.
-
-The existing dist/CHROME-LOAD-THIS-FOLDER path was updated in place. Reload the extension and refresh YouTube Music to activate 2.1.6. Old upload ZIPs and generated verification scratch files were removed.
-
-Release files are consolidated under /home/nikhargupta/yt-music-animated-lyrics/dist. The former Codex outputs directory is a symlink to this directory, preserving the existing Chrome load path without duplicates.
+Use `LISTING.md` for store copy and reviewer guidance. Upload the ZIP as an update to the existing Animated Lyrics for YouTube Music item. Building or pushing the repository does not publish the extension; the developer dashboard records upload, review, and publication status.

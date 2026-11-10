@@ -3,7 +3,6 @@ const modeButton = document.getElementById('sync-mode-toggle');
 const modeStatus = document.getElementById('sync-mode-status');
 let preferredMode = 'word';
 
-document.getElementById('version').textContent = `Version ${chrome.runtime.getManifest().version}`;
 function paintMode() {
   modeStatus.textContent = preferredMode === 'word' ? 'Word sync preferred' : 'Line sync selected';
   modeButton.textContent = `Switch to ${preferredMode === 'word' ? 'line' : 'word'} sync`;

@@ -1,10 +1,10 @@
-# Chrome Web Store submission — 2.1.6
+# Chrome Web Store submission — 2.1.8
 
 ## Upload
 
-Upload animated-lyrics-2.1.6-chrome-web-store.zip directly in the Chrome Web Store Developer Dashboard. Do not upload the entire release folder. manifest.json is at the ZIP root. The unpacked directory contains the same runtime files for local verification. Rebuild with python3 tools/package-extension.py --output dist/release.
+Upload animated-lyrics-2.1.8-chrome-web-store.zip directly in the Chrome Web Store Developer Dashboard. Do not upload the entire release folder. manifest.json is at the ZIP root. The unpacked directory contains the same runtime files for local verification. Rebuild with python3 tools/package-extension.py --output dist/release.
 
-The package is prepared locally; no store upload, publication, account registration or privacy-page hosting has been performed. Store approval is determined by Google.
+The package includes fixes for gapless song transitions, manual scrolling, automatic following when returning to the current lyric, and a cleaner popup. Store approval is determined by Google.
 
 ## Listing text
 
@@ -19,7 +19,7 @@ Bring synchronized lyrics to the Lyrics tab on music.youtube.com.
 • Follow real word timings with soft highlights, subtle glow and smooth line transitions.
 • Switch between word and line sync using the button in the extension popup. Your choice is remembered.
 • Hover over a line to make its text slightly whiter, then click to jump to that moment. Alt-click a timed word to seek its cue.
-• Scroll freely and resume automatic following when you are ready.
+• Scroll freely without being pulled back. Scroll back to the current lyric to resume automatic following.
 • Keep lyrics aligned while pausing, seeking or changing playback speed.
 • Enable or disable the extension from its popup; temporary source failures are retried automatically.
 

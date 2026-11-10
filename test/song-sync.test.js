@@ -11,7 +11,7 @@ const trackB = {videoId:'b',title:'Evening Song',artist:'Other Artist',album:'Ni
 const lyrics = (text, syncMode='line') => ({ok:true,source:'fixture',syncMode,lines:[{text,startMs:0,endMs:1000}]});
 const flush = () => new Promise(setImmediate);
 
-function content({playerData=true,bridgeData=null,preferredSyncMode}={}) {
+function content({playerData=true,bridgeData=null,bridgeClock=null,preferredSyncMode}={}) {
   const preferences={enabled:true,preferredSyncMode};
   let onStorageChange;
   const listeners=new Map();
@@ -47,10 +47,17 @@ function content({playerData=true,bridgeData=null,preferredSyncMode}={}) {
     chrome:{storage:{local:{get(_key,cb){cb(preferences);},async set(values){Object.assign(preferences,values);}},onChanged:{addListener(listener){onStorageChange=listener;}}},
       runtime:{sendMessage(message){return new Promise(resolve=>requests.push({payload:message.payload,refresh:message.refresh,resolve}));}}},
   });
-  if (bridgeData) {
+  if (bridgeData || bridgeClock) {
     const mainPlayer={
-      getVideoData(){return bridgeData;},
-      getPlayerResponse(){return {videoDetails:{videoId:bridgeData.video_id,title:bridgeData.title,author:bridgeData.author,lengthSeconds:'212'}};},
+      getVideoData(){return bridgeData || {video_id:snapshot.videoId,title:snapshot.title,author:snapshot.artist};},
+      getPlayerResponse(){const data=this.getVideoData();return {videoDetails:{videoId:data.video_id,title:data.title,author:data.author,lengthSeconds:String(snapshot.duration)}};},
+      ...(bridgeClock ? {
+        getCurrentTime(){return bridgeClock.time;},
+        getDuration(){return bridgeClock.duration ?? snapshot.duration;},
+        getPlayerState(){return bridgeClock.playerState ?? 1;},
+        getPlaybackRate(){return bridgeClock.rate ?? 1;},
+        seekTo(seconds){bridgeClock.time=seconds;},
+      } : {}),
     };
     const mainDocument={...document,querySelector(selector){return selector==='#movie_player'?mainPlayer:document.querySelector(selector);}};
     vm.runInNewContext(fs.readFileSync(path.join(root,'player-metadata.js'),'utf8'),{document:mainDocument,CustomEvent});
@@ -59,7 +66,7 @@ function content({playerData=true,bridgeData=null,preferredSyncMode}={}) {
   // Prevent browser boot; expose only the existing controller to this VM test.
   const source = fs.readFileSync(path.join(root,'content.js'),'utf8')
     .replace('waitForApp().then(start);','')
-    .replace(/\}\)\(\);\s*$/, 'globalThis.controller = {state,cache,syncSong,getNowPlaying,paintCurrentLyrics,updateActiveLine};\n})();');
+    .replace(/\}\)\(\);\s*$/, 'globalThis.controller = {state,cache,syncSong,getNowPlaying,paintCurrentLyrics,updateActiveLine,seekToTime,markUserScrolling,createShadowPanel};\n})();');
   vm.runInContext(source,context,{filename:'content.js'});
   return {
     context,controller:context.controller,requests,preferences,
@@ -69,6 +76,7 @@ function content({playerData=true,bridgeData=null,preferredSyncMode}={}) {
     setURL(id){location.search=id?`?v=${id}`:'';location.href=`https://music.youtube.com/watch${location.search}`;},
     setBarId(id){barId=id;},
     setTime(seconds){video.currentTime=seconds;},
+    setPaused(paused){video.paused=paused;},
     async settle(){const pending=[...timers.values()];timers.clear();for(const fn of pending)fn();await flush();},
   };
 }
@@ -255,4 +263,169 @@ test('a saved line preference survives song changes and line-only songs cannot e
  app.requests[1].resolve(lyrics('Line source','line'));await flush();
  app.setPreference(app.controller.state.preferredSyncMode==='word'?'line':'word');
  assert.equal(app.controller.state.syncMode,'line');assert.equal(app.preferences.preferredSyncMode,'word');
+});
+
+function watchPlayback(app) {
+  const ticks=[];
+  const fill={style:{}};
+  const state=app.controller.state;
+  state.shadowRoot={querySelector(selector){return selector==='[data-ytmal-progress-fill]'?fill:null;}};
+  state.renderer={lines:[],tick(time,options){ticks.push({time,...options});},resumeAutoscroll(){}};
+  state.lines=[{text:'Opening',startMs:0,endMs:10000},{text:'Ending',startMs:190000,endMs:210000}];
+  return {ticks,fill};
+}
+
+test('gapless next-track lyrics and progress use song-relative time instead of the continuous media timeline',async()=>{
+  const clock={time:198};
+  const app=content({playerData:false,bridgeClock:clock});
+  app.setMetadata({...trackA,videoId:'aaaaaaaaaaa'});app.setURL('aaaaaaaaaaa');
+  app.controller.syncSong();await app.settle();app.requests[0].resolve(lyrics('A'));await flush();
+  app.setMetadata({...trackB,videoId:'bbbbbbbbbbb'});app.setURL('bbbbbbbbbbb');
+  clock.time=3;app.setTime(203);app.setPaused(false);
+  app.controller.syncSong();await app.settle();app.requests[1].resolve(lyrics('B'));await flush();
+  const {ticks,fill}=watchPlayback(app);
+  app.controller.updateActiveLine(true);
+  assert.equal(ticks[0].time,3,'raw media time retains the previous song offset');
+  assert.equal(app.controller.state.activeLineIdx,0,'highlight starts at the opening, not the ending');
+  assert.equal(fill.style.width,'1.5%','progress uses the current song duration');
+  clock.time=0;app.setTime(200);app.controller.updateActiveLine(true);
+  assert.equal(ticks[1].time,0,'zero is a valid song-relative position');
+});
+
+test('player clock preserves paused seeks and playback speed independently of the raw timeline',()=>{
+  const clock={time:1.5,playerState:2,rate:1.5};
+  const app=content({playerData:false,bridgeClock:clock});
+  app.setMetadata({...trackA,videoId:'aaaaaaaaaaa'});app.setURL('aaaaaaaaaaa');
+  app.controller.state.videoId='aaaaaaaaaaa';
+  app.setTime(501.5);app.setPaused(false);
+  const {ticks}=watchPlayback(app);
+  app.controller.updateActiveLine(true);
+  clock.time=0.25;app.controller.updateActiveLine(true);
+  assert.deepEqual(ticks.map(tick=>tick.time),[1.5,0.25]);
+  assert.equal(ticks[0].isPlaying,false);
+  assert.equal(ticks[0].playbackRate,1.5);
+});
+
+test('progress uses the song metadata duration when the gapless player exposes only part of the stream',()=>{
+  const app=content({playerData:false,bridgeClock:{time:5,duration:50}});
+  app.setMetadata({...trackA,videoId:'aaaaaaaaaaa'});app.setURL('aaaaaaaaaaa');
+  app.controller.syncSong();
+  const {fill}=watchPlayback(app);
+  app.controller.updateActiveLine(false);
+  assert.equal(fill.style.width,'2.5%','5 seconds into a 200-second song, not a 50-second buffer');
+});
+
+test('a different song clock cannot animate lyrics while track metadata is still changing',()=>{
+  const app=content({playerData:false,bridgeClock:{time:4}});
+  app.setMetadata({...trackB,videoId:'bbbbbbbbbbb'});app.setURL('bbbbbbbbbbb');
+  app.controller.state.videoId='aaaaaaaaaaa';
+  const {ticks}=watchPlayback(app);
+  app.controller.updateActiveLine(false);
+  assert.equal(ticks.length,0);
+});
+
+test('an old song clock is ignored as soon as navigation advances to another video',()=>{
+  const app=content({playerData:false,bridgeClock:{time:198}});
+  app.setMetadata({...trackA,videoId:'aaaaaaaaaaa'});app.setURL('bbbbbbbbbbb');
+  app.controller.state.videoId='aaaaaaaaaaa';
+  const {ticks}=watchPlayback(app);
+  app.controller.updateActiveLine(false);
+  assert.equal(ticks.length,0);
+});
+
+test('an unready player clock after gapless playback never falls back to the accumulated media timeline',()=>{
+  const clock={time:3};
+  const app=content({playerData:false,bridgeClock:clock});
+  app.setMetadata({...trackA,videoId:'aaaaaaaaaaa'});app.setURL('aaaaaaaaaaa');
+  app.controller.state.videoId='aaaaaaaaaaa';app.setTime(203);
+  const {ticks}=watchPlayback(app);
+  app.controller.updateActiveLine(false);
+  clock.time=NaN;app.controller.updateActiveLine(false);
+  assert.equal(ticks.length,1,'hold the last correct position until the player clock recovers');
+  clock.time=4;app.controller.updateActiveLine(false);
+  assert.equal(ticks.at(-1).time,4);
+});
+
+test('lyric clicks seek the song timeline through the MAIN-world player instead of raw media time',()=>{
+  const clock={time:3};
+  const app=content({playerData:false,bridgeClock:clock});
+  app.setMetadata({...trackA,videoId:'aaaaaaaaaaa'});app.setURL('aaaaaaaaaaa');
+  app.controller.state.videoId='aaaaaaaaaaa';app.setTime(203);
+  const {ticks}=watchPlayback(app);
+  app.controller.seekToTime(8);
+  assert.equal(clock.time,8);
+  assert.equal(ticks.at(-1).time,8);
+});
+
+test('manual scrolling stays put after timers and forced refreshes while lyric timing still updates',async()=>{
+  const app=content();
+  const {ticks}=watchPlayback(app);
+  app.setTime(3);
+  app.controller.markUserScrolling();
+  await app.settle();
+  app.controller.updateActiveLine(true);
+  app.setTime(4);app.controller.updateActiveLine(false);
+  assert.equal(app.controller.state.userScrolling,true,'manual browsing never expires on a timer');
+  assert.equal(ticks.at(-1).time,4,'highlighting continues during manual browsing');
+  assert.ok(ticks.every(tick=>tick.autoScrollEnabled===false),'even forced refreshes cannot recenter manual browsing');
+  app.controller.seekToTime(8);
+  assert.equal(app.controller.state.userScrolling,false,'an explicit seek resumes following');
+  assert.equal(ticks.at(-1).autoScrollEnabled,true);
+});
+
+function panel(app) {
+  const elements=[];
+  app.context.document.createElement=tag=>{
+    const node={tag,style:{},dataset:{},children:[],appendChild(child){this.children.push(child);},
+      listeners:{},setAttribute(){},addEventListener(type,listener){this.listeners[type]=listener;},attachShadow(){return this.shadowRoot=this;}};
+    elements.push(node);return node;
+  };
+  app.context.YtmalRenderer={styles:''};
+  const {shadow}=app.controller.createShadowPanel();
+  const scroller=elements.find(node=>'ytmalLines' in node.dataset);
+  return {elements,shadow,scroller};
+}
+
+test('the lyrics panel has no Resume lyrics button',()=>{
+  const {elements}=panel(content());
+  assert.equal(elements.filter(node=>node.tag==='button').length,0);
+});
+
+test('scrolling away holds position, then scrolling back to the current lyric resumes following',async()=>{
+  const app=content();
+  const {ticks}=watchPlayback(app);
+  const state=app.controller.state;
+  let top=300;
+  const {scroller}=panel(app);
+  scroller.getBoundingClientRect=()=>({top:100,bottom:700,height:600});
+  state.shadowRoot.querySelector=selector=>selector==='[data-ytmal-lines]'?scroller:null;
+  state.renderer.lines=[{lyricElement:{getBoundingClientRect(){return {top,bottom:top+60,height:60};},setAttribute(){},removeAttribute(){}}}];
+  state.renderer.noteUserScroll=()=>{};
+  app.setTime(3);app.controller.updateActiveLine(false);
+  app.controller.markUserScrolling();
+  scroller.listeners.scroll();await app.settle();
+  assert.equal(state.userScrolling,true,'a gesture starting over the current line must not immediately snap back');
+  top=-100;scroller.listeners.scroll();await app.settle();
+  assert.equal(state.userScrolling,true,'browsing earlier or later lines has no timeout');
+  top=300;scroller.listeners.scroll();await app.settle();
+  assert.equal(state.userScrolling,false,'returning to the current lyric resumes following');
+  assert.equal(ticks.at(-1).autoScrollEnabled,true);
+  app.controller.markUserScrolling();top=800;scroller.listeners.scroll();await app.settle();
+  assert.equal(state.userScrolling,true,'scrolling away again pauses following again');
+});
+
+test('a continuing scroll away cancels a pending return to following',async()=>{
+  const app=content();watchPlayback(app);
+  const state=app.controller.state;
+  let top=-100;
+  const {scroller}=panel(app);
+  scroller.getBoundingClientRect=()=>({top:100,bottom:700,height:600});
+  state.shadowRoot.querySelector=()=>scroller;
+  state.renderer.lines=[{lyricElement:{getBoundingClientRect(){return {top,bottom:top+60,height:60};},setAttribute(){},removeAttribute(){}}}];
+  state.renderer.noteUserScroll=()=>{};
+  app.setTime(3);app.controller.updateActiveLine(false);
+  app.controller.markUserScrolling();scroller.listeners.scroll();
+  top=300;scroller.listeners.scroll();
+  top=800;scroller.listeners.scroll();await app.settle();
+  assert.equal(state.userScrolling,true,'passing the current lyric on the way elsewhere does not capture scrolling');
 });
