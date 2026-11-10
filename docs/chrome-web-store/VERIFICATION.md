@@ -1,28 +1,25 @@
-# Chrome Web Store release — 2.1.8
+# Chrome Web Store release — 2.1.9
 
-Upload `animated-lyrics-2.1.8-chrome-web-store.zip` from `dist/release/`.
+Upload `animated-lyrics-2.1.9-chrome-web-store.zip` from `dist/release/`.
 
-- Size: 413,144 bytes.
-- SHA-256: `a57a66ba2f180ecd88bb66ae744ee1b811b926039bbb5b5eb57a0190b2a51dfd`.
+- Size: 413,029 bytes.
+- SHA-256: `00511c5f8e4d2a6a21ba7d184912d19f1bd922523a0330dd11d0440af0dffee6`.
 - Built and verified: 10 November 2026.
 
 ## Changes
 
-- Use the current song’s player clock for gapless playback, lyric highlighting, progress, and click-to-seek. Reject playback snapshots for another song.
-- Keep the manually chosen scroll position while lyric highlighting continues. Remove the Resume lyrics button and automatic return timers.
-- Resume following when the user scrolls back to the current lyric and lets the gesture settle. Passing through the current lyric does not capture the scroll.
-- Remove the version number from the popup.
-- Apply the renderer scroll-control patch during vendor rebuilds so manual browsing cannot trigger the renderer’s own automatic scroll.
+- Add a Resume lyrics button that appears after manual scrolling. Clicking it returns immediately to the current lyric and continues following, without seeking or starting paused music.
+- Remove automatic return-to-current detection and its timer. Manual browsing stays paused until an explicit resume, lyric seek, or song change.
+- Keep the song-relative clock fixes for gapless playback and keep the popup version number hidden.
+- Patch explicit renderer resume to force a scroll update, including after its internal timeout on a long line or outro.
 
 ## Verification
 
 - All 76 Node test entries pass, including the parser file’s 56 assertions. JavaScript syntax checks and `git diff --check` pass.
-- Regression tests cover continuous stream offsets, track identity races, paused seeks, playback speed, partial stream durations, manual browsing, return-to-current behavior, and cancellation when scrolling past the current lyric.
-- Live YouTube Music checks confirmed correct opening lyrics after automatic track changes even when the raw media clock retained hundreds of seconds from the previous track.
-- Live manual browsing checks held the viewport in both directions for 40 seconds while highlighting continued. The resume button and popup version were absent.
-- The latest return-to-current behavior is covered by automated tests; it was not rechecked live before packaging because the Chrome window was unavailable at that time.
-- Every file in the ZIP matches its source file. The manifest is at the ZIP root and declares version 2.1.8. Tests, tools, and development files are excluded.
+- Content tests exercise the actual panel’s wheel and button handlers and verify that resume does not seek or start paused music.
+- A regression using the actual bundled renderer reproduces the stale long-line position after 30 seconds and verifies that explicit resume recenters it.
+- The runtime-only ZIP has manifest.json at its root, declares version 2.1.9, and excludes tests and build tools.
 
 ## Submission
 
-Use `LISTING.md` for store copy and reviewer guidance. Upload the ZIP as an update to the existing Animated Lyrics for YouTube Music item. Building or pushing the repository does not publish the extension; the developer dashboard records upload, review, and publication status.
+The ZIP is prepared for the user to upload to the existing Animated Lyrics for YouTube Music item. Version 2.1.9 has not been uploaded or submitted by this task.

@@ -30,8 +30,6 @@
     preferredSyncMode: "word",
     activeLineIdx: -1,
     userScrolling: false,
-    scrolledAwayFromCurrent: false,
-    scrollReturnTimer: 0,
     raf: 0,
     frame: 0,
     mounted: false,
@@ -330,7 +328,7 @@
     });
 
     // Braccato handles line clicks and Alt-clicking a word to seek its cue.
-    scroller.addEventListener("scroll", handleUserScroll, { passive: true });
+    scroller.addEventListener("scroll", () => state.renderer?.noteUserScroll(), { passive: true });
     scroller.addEventListener("pointerdown", event => {
       if (event.target === scroller) markUserScrolling();
     });
@@ -340,6 +338,14 @@
 
     root.appendChild(scroller);
 
+    const followButton = document.createElement("button");
+    followButton.type = "button";
+    followButton.className = "ytmal-follow";
+    followButton.dataset.ytmalFollow = "";
+    followButton.textContent = "Resume lyrics";
+    followButton.hidden = !state.userScrolling;
+    followButton.addEventListener("click", resumeFollowing);
+    root.appendChild(followButton);
     shadow.appendChild(root);
 
     return { host, shadow };
@@ -391,46 +397,20 @@
   // ── User scroll handling ──────────────────────────────────
 
   function markUserScrolling() {
-    if (!state.userScrolling) state.scrolledAwayFromCurrent = false;
     state.userScrolling = true;
-    window.clearTimeout(state.scrollReturnTimer);
+    const button = state.shadowRoot?.querySelector("[data-ytmal-follow]");
+    if (button) button.hidden = false;
   }
 
   function resetUserScrolling() {
-    window.clearTimeout(state.scrollReturnTimer);
     state.userScrolling = false;
-    state.scrolledAwayFromCurrent = false;
+    const button = state.shadowRoot?.querySelector("[data-ytmal-follow]");
+    if (button) button.hidden = true;
   }
 
-  function isCurrentLyricInFollowZone() {
-    const scroller = state.shadowRoot?.querySelector("[data-ytmal-lines]");
-    const current = state.renderer?.lines?.[state.activeLineIdx]?.lyricElement;
-    if (!scroller || !current) return false;
-    const viewport = scroller.getBoundingClientRect();
-    const line = current.getBoundingClientRect();
-    if (viewport.height <= 0 || line.height <= 0) return false;
-    // A band around the normal 37% reading position allows a natural return.
-    const center = (line.top + line.bottom) / 2;
-    return center >= viewport.top + viewport.height * 0.2 &&
-      center <= viewport.top + viewport.height * 0.65;
-  }
-
-  function handleUserScroll() {
-    state.renderer?.noteUserScroll();
-    window.clearTimeout(state.scrollReturnTimer);
-    if (!state.userScrolling) return;
-    if (!isCurrentLyricInFollowZone()) {
-      state.scrolledAwayFromCurrent = true;
-      return;
-    }
-    if (!state.scrolledAwayFromCurrent) return;
-    // Wait for the gesture to settle so passing the current line does not grab it.
-    state.scrollReturnTimer = window.setTimeout(() => {
-      if (!state.userScrolling || !isCurrentLyricInFollowZone()) return;
-      resetUserScrolling();
-      state.renderer?.resumeAutoscroll();
-      updateActiveLine(false);
-    }, 180);
+  function resumeFollowing() {
+    resetUserScrolling();
+    updateActiveLine(true);
   }
 
   // ── Song sync ─────────────────────────────────────────────
@@ -929,6 +909,23 @@
         outline-offset: 2px;
         border-radius: 3px;
       }
+
+      .ytmal-follow {
+        position: absolute;
+        right: 24px;
+        bottom: 18px;
+        z-index: 2;
+        padding: 9px 14px;
+        border: 1px solid rgba(255, 255, 255, 0.3);
+        border-radius: 20px;
+        background: #242424;
+        color: #fff;
+        font: 600 13px "Roboto", sans-serif;
+        cursor: pointer;
+      }
+      .ytmal-follow[hidden] { display: none; }
+      .ytmal-follow:hover { background: #353535; }
+      .ytmal-follow:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
 
       ::selection { color: #fff; background: rgba(255, 255, 255, 0.25); }
 

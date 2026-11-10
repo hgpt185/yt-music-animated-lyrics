@@ -386,35 +386,30 @@ function panel(app) {
   return {elements,shadow,scroller};
 }
 
-test('the lyrics panel has no Resume lyrics button',()=>{
-  const {elements}=panel(content());
-  assert.equal(elements.filter(node=>node.tag==='button').length,0);
-});
-
-test('scrolling away holds position, then scrolling back to the current lyric resumes following',async()=>{
+test('Resume lyrics appears after manual scrolling and resumes without seeking or starting playback',async()=>{
   const app=content();
   const {ticks}=watchPlayback(app);
-  const state=app.controller.state;
-  let top=300;
-  const {scroller}=panel(app);
-  scroller.getBoundingClientRect=()=>({top:100,bottom:700,height:600});
-  state.shadowRoot.querySelector=selector=>selector==='[data-ytmal-lines]'?scroller:null;
-  state.renderer.lines=[{lyricElement:{getBoundingClientRect(){return {top,bottom:top+60,height:60};},setAttribute(){},removeAttribute(){}}}];
-  state.renderer.noteUserScroll=()=>{};
-  app.setTime(3);app.controller.updateActiveLine(false);
-  app.controller.markUserScrolling();
-  scroller.listeners.scroll();await app.settle();
-  assert.equal(state.userScrolling,true,'a gesture starting over the current line must not immediately snap back');
-  top=-100;scroller.listeners.scroll();await app.settle();
-  assert.equal(state.userScrolling,true,'browsing earlier or later lines has no timeout');
-  top=300;scroller.listeners.scroll();await app.settle();
-  assert.equal(state.userScrolling,false,'returning to the current lyric resumes following');
+  const {elements,scroller}=panel(app);
+  const button=elements.find(node=>node.tag==='button');
+  assert.ok(button,'provide an explicit way to resume following');
+  assert.equal(button.textContent,'Resume lyrics');
+  assert.equal(button.hidden,true);
+  app.controller.state.shadowRoot.querySelector=selector=>selector==='[data-ytmal-follow]'?button:null;
+  app.setTime(3);
+  scroller.listeners.wheel();
+  assert.equal(button.hidden,false);
+  await app.settle();
+  assert.equal(app.controller.state.userScrolling,true,'manual browsing never expires');
+  button.listeners.click();
+  assert.equal(button.hidden,true);
+  assert.equal(app.controller.state.userScrolling,false);
+  assert.equal(ticks.at(-1).time,3,'resuming follows the current clock without seeking');
+  assert.equal(ticks.at(-1).isPlaying,false,'resuming does not start paused music');
   assert.equal(ticks.at(-1).autoScrollEnabled,true);
-  app.controller.markUserScrolling();top=800;scroller.listeners.scroll();await app.settle();
-  assert.equal(state.userScrolling,true,'scrolling away again pauses following again');
+  assert.equal(ticks.at(-1).smoothScroll,false,'recenter immediately on the current lyric');
 });
 
-test('a continuing scroll away cancels a pending return to following',async()=>{
+test('scrolling back over the current lyric never resumes following without an explicit action',async()=>{
   const app=content();watchPlayback(app);
   const state=app.controller.state;
   let top=-100;
@@ -424,8 +419,7 @@ test('a continuing scroll away cancels a pending return to following',async()=>{
   state.renderer.lines=[{lyricElement:{getBoundingClientRect(){return {top,bottom:top+60,height:60};},setAttribute(){},removeAttribute(){}}}];
   state.renderer.noteUserScroll=()=>{};
   app.setTime(3);app.controller.updateActiveLine(false);
-  app.controller.markUserScrolling();scroller.listeners.scroll();
-  top=300;scroller.listeners.scroll();
-  top=800;scroller.listeners.scroll();await app.settle();
-  assert.equal(state.userScrolling,true,'passing the current lyric on the way elsewhere does not capture scrolling');
+  scroller.listeners.wheel();scroller.listeners.scroll();await app.settle();
+  top=300;scroller.listeners.scroll();await app.settle();
+  assert.equal(state.userScrolling,true,'return detection has been removed');
 });

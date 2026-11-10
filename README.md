@@ -4,7 +4,7 @@ Animated word-synced lyrics on music.youtube.com, with smooth scrolling, soft wo
 
 ## Use
 
-Play a song and open YouTube Music's Lyrics tab. Hover a lyric line to make its text slightly whiter, then click to seek to that moment. Alt-click a word to seek its cue. The sync-mode button in the extension popup switches between word and line display and remembers your choice. Manual scrolling keeps your position while lyric highlighting continues. Following resumes when you scroll back to the current lyric, click a lyric to seek, or change songs. The popup offers enable/disable and the sync-mode preference. Temporary provider failures are retried automatically.
+Play a song and open YouTube Music's Lyrics tab. Hover a lyric line to make its text slightly whiter, then click to seek to that moment. Alt-click a word to seek its cue. The sync-mode button in the extension popup switches between word and line display and remembers your choice. Manual scrolling keeps your position while lyric highlighting continues. Click Resume lyrics to return to the current line and continue automatic following without changing playback. Following also resumes when you click a lyric to seek or change songs. The popup offers enable/disable and the sync-mode preference. Temporary provider failures are retried automatically.
 
 Word coverage varies by recording and provider availability. An unavailable word mode is clearly labeled. Pause, seeking, playback speed and song changes follow the player clock. Reduced-motion settings are respected.
 

@@ -63,3 +63,31 @@ test('line display strips rich provider word parts without mutating the original
  assert.equal(Object.hasOwn(context.ytmalRendererLyrics(lines,'line')[0],'parts'),false);
  assert.equal(rich.parts.length,2);
 });
+
+
+test('explicit resume recenters the real renderer after its manual-scroll timeout, even on the same long line',()=>{
+  // Expose only the engine instance in this VM; run the actual bundled public API.
+  let source=fs.readFileSync(path.join(root,'vendor/braccato.min.js'),'utf8');
+  source=source.replace(/(\w+)=(\w+)\((\w+),(\w+),(\w+),(\w+)\.layout\?\?"scroll"\)/,'$1=(globalThis.engine=$2($3,$4,$5,$6.layout??"scroll"))');
+  let now=100000;
+  const context=vm.createContext({console,Date:class extends Date{static now(){return now;}}});
+  vm.runInContext(source,context);
+  const scroller={scrollTop:2000,scrollHeight:3000,clientHeight:600,getBoundingClientRect(){return {height:600};}};
+  const errors=[];
+  const renderer=context.YtmalRenderer.createLyricsRenderer({document:{fonts:{ready:new Promise(()=>{})}},window:{matchMedia(){return {addEventListener(){}};},addEventListener(){},getComputedStyle(){return {getPropertyValue(){return '';}};}},mount:scroller,host:{isViewVisible:()=>true,getScrollElement:()=>scroller,isLoaderActive:()=>false,syncAdState:()=>false,log(...args){errors.push(args);}}});
+  const engine=context.engine;
+  const element={dataset:{},classList:{add(){},remove(){}},style:{removeProperty(){}},querySelectorAll(){return [];}};
+  const line={time:0,duration:1000,position:500,height:60,parts:[],animations:[],lyricElement:element,isAnimating:true,isSelected:true,isAnimationPlayStatePlaying:false,isScrolled:true,accumulatedOffsetMs:0};
+  Object.assign(engine,{lyricsContainer:element,syncType:'synced',lines:[line],observedTabRenderer:scroller,cachedTabRendererHeight:600,cachedAnimationSettings:{config:{enabled:{scroll:false},highlight:{fadeOutDurationMs:0}},scrollTiming:{earlyScrollConsiderS:0}}});
+  engine.cachedCSSValues.set('--blyrics-target-scroll-pos-ratio','0.37');
+  renderer.tick(5,{eventCreationTime:now,isPlaying:false,autoScrollEnabled:false});
+  assert.deepEqual(errors,[]);
+  now+=30000;
+  renderer.tick(5,{eventCreationTime:now,isPlaying:false,autoScrollEnabled:false});
+  assert.deepEqual(errors,[]);
+  engine.lastScrollElements=[line];engine.wasUserScrolling=false;line.isAnimating=true;line.isSelected=true;
+  renderer.resumeAutoscroll();
+  renderer.tick(5,{eventCreationTime:now,isPlaying:false,smoothScroll:false,autoScrollEnabled:true});
+  assert.deepEqual(errors,[]);
+  assert.equal(scroller.scrollTop,308);
+});

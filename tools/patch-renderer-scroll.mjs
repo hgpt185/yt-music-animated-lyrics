@@ -2,6 +2,8 @@
 // while the host disables both automatic scrolling and pending scroll animations.
 export function patchRendererScroll(source) {
   const replacements = [
+    ['export function resetScrollResume(engine) {\n    engine.scrollResumeTime = 0;\n}',
+      'export function resetScrollResume(engine) {\n    engine.scrollResumeTime = 0;\n    engine.wasUserScrolling = true;\n}'],
     ['smoothScroll: options.smoothScroll ?? true,',
       'smoothScroll: options.smoothScroll ?? true,\n        autoScrollEnabled: options.autoScrollEnabled ?? true,'],
     ['if (!isStage && animationConfig.enabled.scroll) {',
